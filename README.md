@@ -26,7 +26,7 @@ The workflow can also build `boot` or `vendorboot` images, but those outputs are
 
 This repository previously contained only a short README; it did not contain a Pixel device tree, recovery source tree, kernel, or a working build workflow. The new workflow establishes a Boston-specific build path using the known Boston TWRP tree. It is a build scaffold, not proof of a bootable CyberFox recovery.
 
-The prior Boston recovery image inspection reported a 128 MiB image with a v4 header, a zero-byte kernel field, and a ramdisk. Treat that image as incomplete/unbootable unless a matching, verified boot chain is produced and tested.
+The Boston TWRP tree currently declares `prebuilt/kernel` as its prebuilt kernel, but that file is zero bytes; it also contains a separate `prebuilt/kernel-FULL` file. The format and firmware compatibility of `kernel-FULL` have not been verified, so the workflow now deliberately stops instead of packaging an image with an empty kernel. This kernel input must be validated and correctly installed before a successful build can be expected. The prior Boston recovery image inspection also reported a 128 MiB image with a v4 header, a zero-byte kernel field, and a ramdisk; treat it as incomplete/unbootable unless a matching, verified boot chain is produced and tested.
 
 ## Safety
 
