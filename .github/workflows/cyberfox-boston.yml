@@ -23,15 +23,6 @@ on:
         required: true
         default: "TWRP"
         type: string
-      BUILD_TARGET:
-        description: "Build image target"
-        required: true
-        default: "recovery"
-        type: choice
-        options:
-          - recovery
-          - boot
-          - vendorboot
 
 permissions:
   contents: write
@@ -39,7 +30,7 @@ permissions:
 jobs:
   build:
     if: github.event.repository.owner.id == github.event.sender.id
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
       DEVICE_PATH: device/motorola/boston
@@ -49,7 +40,6 @@ jobs:
       MANIFEST_BRANCH: ${{ inputs.MANIFEST_BRANCH }}
       DEVICE_TREE_URL: ${{ inputs.DEVICE_TREE_URL }}
       DEVICE_TREE_BRANCH: ${{ inputs.DEVICE_TREE_BRANCH }}
-      BUILD_TARGET: ${{ inputs.BUILD_TARGET }}
 
     steps:
       - name: Checkout CyberFox configuration
@@ -57,28 +47,30 @@ jobs:
 
       - name: Show build configuration
         run: |
+          echo "CyberFox Boston Beta"
           echo "Device: Motorola Moto G Stylus 5G 2024 (boston)"
+          echo "Platform: Qualcomm Parrot"
           echo "Manifest: $MANIFEST_URL ($MANIFEST_BRANCH)"
           echo "Device tree: $DEVICE_TREE_URL ($DEVICE_TREE_BRANCH)"
           echo "Device path: $DEVICE_PATH"
           echo "Lunch target: ${MAKEFILE_NAME}-eng"
-          echo "Image target: ${BUILD_TARGET}image"
+          echo "Build target: recoveryimage"
 
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
             bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
             git git-lfs gnupg gperf imagemagick lib32ncurses-dev lib32readline-dev \
             lib32z1-dev liblz4-tool libncurses-dev libssl-dev libxml2 libxml2-utils \
             lzop pngcrush python3 rsync schedtool squashfs-tools unzip xsltproc zip \
-            zlib1g-dev openjdk-11-jdk
+            zlib1g-dev openjdk-17-jdk
 
       - name: Configure Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "11"
+          java-version: "17"
 
       - name: Install repo tool
         run: |
@@ -101,20 +93,24 @@ jobs:
 
       - name: Clone and validate Boston device tree
         working-directory: workspace
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p "$(dirname "$DEVICE_PATH")"
           git clone --depth=1 --single-branch --branch "$DEVICE_TREE_BRANCH" "$DEVICE_TREE_URL" "$DEVICE_PATH"
-          test -f "$DEVICE_PATH/BoardConfig.mk"
-          test -f "$DEVICE_PATH/twrp_boston.mk"
-          grep -Rqs "boston" "$DEVICE_PATH/BoardConfig.mk" "$DEVICE_PATH/twrp_boston.mk"
-          if grep -q '^TARGET_PREBUILT_KERNEL' "$DEVICE_PATH/BoardConfig.mk"; then
-            KERNEL_PATH=$(sed -n 's/^TARGET_PREBUILT_KERNEL := $(DEVICE_PREBUILT_PATH)\///p' "$DEVICE_PATH/BoardConfig.mk" | head -n1)
-            if [ -n "$KERNEL_PATH" ] && [ ! -s "$DEVICE_PATH/prebuilt/$KERNEL_PATH" ]; then
-              echo "::error::Boston device tree points to an empty or missing prebuilt kernel ($DEVICE_PATH/prebuilt/$KERNEL_PATH). Refusing to create a recovery image with a zero-byte kernel."
-              echo "The tree contains kernel-FULL, but its format and compatibility must be verified before substituting it."
-              exit 1
-            fi
+          test -s "$DEVICE_PATH/BoardConfig.mk"
+          test -s "$DEVICE_PATH/twrp_boston.mk"
+          grep -q 'TARGET_BOARD_PLATFORM := parrot' "$DEVICE_PATH/BoardConfig.mk"
+          grep -q 'PRODUCT_DEVICE := boston' "$DEVICE_PATH/twrp_boston.mk"
+          grep -q 'TARGET_PREBUILT_KERNEL' "$DEVICE_PATH/BoardConfig.mk"
+          KERNEL_PATH="$(sed -n 's|^TARGET_PREBUILT_KERNEL := $(DEVICE_PREBUILT_PATH)/||p' "$DEVICE_PATH/BoardConfig.mk" | head -n1)"
+          if [ -z "$KERNEL_PATH" ] || [ ! -s "$DEVICE_PATH/prebuilt/$KERNEL_PATH" ]; then
+            echo "::error::Boston tree references an empty/missing kernel at $DEVICE_PATH/prebuilt/$KERNEL_PATH."
+            echo "The upstream tree also has kernel-FULL, but it has not been verified against this phone's installed PixelOS firmware."
+            echo "Build stopped deliberately: do not package or flash a recovery with an unverified kernel."
+            exit 1
           fi
+          echo "Boston board and non-empty kernel input checks passed."
 
       - name: Configure swap
         uses: pierotofy/set-swap-space@master
@@ -128,9 +124,10 @@ jobs:
           set -euo pipefail
           source build/envsetup.sh
           export ALLOW_MISSING_DEPENDENCIES=true
+          export LC_ALL=C
           lunch "${MAKEFILE_NAME}-eng"
-          mka "${BUILD_TARGET}image" -j2 2>&1 | tee cyberfox-build.log
-          IMAGE="out/target/product/${DEVICE_NAME}/${BUILD_TARGET}.img"
+          mka recoveryimage -j2 2>&1 | tee cyberfox-build.log
+          IMAGE="out/target/product/${DEVICE_NAME}/recovery.img"
           if [ ! -s "$IMAGE" ]; then
             echo "::error::Expected output missing or empty: $IMAGE"
             exit 1
@@ -141,15 +138,17 @@ jobs:
             exit 1
           fi
           mkdir -p ../cyberfox-output
-          cp "$IMAGE" "../cyberfox-output/CyberFox-boston-${BUILD_TARGET}.img"
+          cp "$IMAGE" ../cyberfox-output/CyberFox-boston-recovery.img
           cp cyberfox-build.log ../cyberfox-output/
 
-      - name: Upload build artifact
+      - name: Upload build artifact and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: CyberFox-Boston-${{ inputs.BUILD_TARGET }}-${{ github.run_number }}
-          path: cyberfox-output/*
+          name: CyberFox-Boston-recovery-${{ github.run_number }}
+          path: |
+            cyberfox-output/*
+            workspace/cyberfox-build.log
           if-no-files-found: warn
           retention-days: 14
 
@@ -157,19 +156,19 @@ jobs:
         if: success()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: cyberfox-boston-${{ inputs.BUILD_TARGET }}-${{ github.run_number }}
-          name: CyberFox Boston Beta - ${{ inputs.BUILD_TARGET }}
+          tag_name: cyberfox-boston-recovery-${{ github.run_number }}
+          name: CyberFox Boston Beta - recovery
           target_commitish: ${{ github.sha }}
-          files: cyberfox-output/CyberFox-boston-*.img
+          files: cyberfox-output/CyberFox-boston-recovery.img
           body: |
-            CyberFox recovery build for Motorola Moto G Stylus 5G 2024 (boston).
+            CyberFox recovery candidate for Motorola Moto G Stylus 5G 2024 (boston).
 
-            Source: ${{ inputs.MANIFEST_URL }}
+            Platform: Qualcomm Parrot
+            Manifest: ${{ inputs.MANIFEST_URL }}
             Manifest branch: ${{ inputs.MANIFEST_BRANCH }}
             Device tree: ${{ inputs.DEVICE_TREE_URL }}
             Device tree branch: ${{ inputs.DEVICE_TREE_BRANCH }}
-            Target: ${{ inputs.BUILD_TARGET }}image
 
-            TEST BUILD ONLY. Successful compilation does not establish bootability or flash safety.
+            TEST BUILD ONLY. Compilation is not proof of bootability, encryption support, or flash safety.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
