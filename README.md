@@ -40,7 +40,12 @@ The user has previously reported that the phone is running PixelOS Unofficial an
 
 To collect the minimum compatibility information directly on the phone, download and run:
 
-`tools/boston-device-audit.sh`
+In Termux, run:
+
+```sh
+curl -L -o boston-device-audit.sh https://raw.githubusercontent.com/luhcarrldagee/CyberFox-Recovery-Command-Center---Pixel-6a-Hybrid/main/tools/boston-device-audit.sh
+sh boston-device-audit.sh
+```
 
 It reads Android build properties, kernel version, active slot, boot-device identifiers, and visible partition names. It does not write to partitions or change device settings. Review the output before sharing it; it intentionally omits serial number and IMEI.
 
