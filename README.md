@@ -1,45 +1,71 @@
-# CyberFox Recovery Command Center — Motorola Moto G Stylus 5G 2024
+# CyberFox Recovery Command Center — Boston Edition
 
-**Target device:** Motorola Moto G Stylus 5G 2024  
+**Target:** Motorola Moto G Stylus 5G (2024)  
 **Codename:** `boston`  
-**Build status:** Experimental port / beta
+**SoC platform:** Qualcomm Parrot  
+**Project:** CyberFox Boston Beta  
+**Status:** Device-tree port and build pipeline in progress; not yet boot-tested.
 
-This repository is being retargeted from the Pixel 6a (`bluejay`) to the Motorola Moto G Stylus 5G 2024 (`boston`). Pixel-specific boot images, vendor boot images, partition assumptions, kernel binaries, DTB/DTBO data, fstab entries, and device configuration must not be reused on Boston.
+This repository is being retargeted from Google Pixel 6a (`bluejay`) to Motorola Moto G Stylus 5G 2024 (`boston`). Pixel-specific kernel, DTB/DTBO, boot image, vendor_boot image, fstab, partition map, and flashing instructions are not valid for Boston and must not be reused.
 
-## Build workflow
+## Boston build configuration
 
-Open **Actions → CyberFox Boston Recovery Build → Run workflow**.
-
-Defaults are set to the Boston TWRP device tree:
+The GitHub Actions workflow uses:
 
 - Manifest: `https://github.com/minimal-manifest-twrp/platform_manifest_twrp_aosp.git`
 - Manifest branch: `twrp-12.1`
 - Device tree: `https://github.com/PizzaG/android_device_motorola_boston.git`
 - Device-tree branch: `TWRP`
 - Device path: `device/motorola/boston`
+- Product: `twrp_boston`
 - Lunch target: `twrp_boston-eng`
-- Default build target: `recovery`
+- Build target: `recoveryimage`
+- Platform check: `TARGET_BOARD_PLATFORM := parrot`
 
-The workflow can also build `boot` or `vendorboot` images, but those outputs are experimental and must be validated against the exact firmware currently installed on the phone.
+Run **Actions → CyberFox Boston Recovery Build → Run workflow**. The workflow is recovery-only; it does not offer generic boot or vendor_boot builds.
 
-## Important porting status
+## Current compatibility blockers
 
-This repository previously contained only a short README; it did not contain a Pixel device tree, recovery source tree, kernel, or a working build workflow. The new workflow establishes a Boston-specific build path using the known Boston TWRP tree. It is a build scaffold, not proof of a bootable CyberFox recovery.
+The upstream Boston device tree identifies the correct device family and platform, but its product configuration describes an Android 12 firmware baseline:
 
-The Boston TWRP tree currently declares `prebuilt/kernel` as its prebuilt kernel, but that file is zero bytes; it also contains a separate `prebuilt/kernel-FULL` file. The format and firmware compatibility of `kernel-FULL` have not been verified, so the workflow now deliberately stops instead of packaging an image with an empty kernel. This kernel input must be validated and correctly installed before a successful build can be expected. The prior Boston recovery image inspection also reported a 128 MiB image with a v4 header, a zero-byte kernel field, and a ramdisk; treat it as incomplete/unbootable unless a matching, verified boot chain is produced and tested.
+`boston-user 12 U2UBS34.44-57-6 c77dd4 release-keys`
+
+Its `BoardConfig.mk` points `TARGET_PREBUILT_KERNEL` to `prebuilt/kernel`, which is zero bytes in the upstream tree. A separate `prebuilt/kernel-FULL` file exists, but its image format, source revision, module ABI, DTB/DTBO pairing, and compatibility with the phone's currently installed PixelOS build have not been verified.
+
+**The workflow intentionally stops when the configured kernel is missing or empty.** It does not silently substitute `kernel-FULL`, because using an unverified kernel could produce a recovery image that will not boot or will lack working touch, storage, USB, or decryption.
+
+The user has previously reported that the phone is running PixelOS Unofficial and was on slot B. The exact installed build fingerprint and matching boot/vendor_boot images are not yet available in this repository. That firmware information is required before finalizing the kernel and recovery ramdisk.
+
+## Read-only device audit
+
+To collect the minimum compatibility information directly on the phone, download and run:
+
+`tools/boston-device-audit.sh`
+
+It reads Android build properties, kernel version, active slot, boot-device identifiers, and visible partition names. It does not write to partitions or change device settings. Review the output before sharing it; it intentionally omits serial number and IMEI.
+
+## Boston-specific recovery requirements
+
+Before a release can be called compatible, it must be checked on the exact Boston firmware for:
+
+1. Correct boot header version, kernel image, ramdisk compression, DTB/DTBO and boot/vendor_boot layout.
+2. Correct A/B slot handling, active-slot detection, and partition mapping.
+3. Display, touch, brightness, and hardware input.
+4. USB gadget, ADB, MTP, and sideload.
+5. Dynamic partitions, super, EROFS, F2FS, metadata encryption, and data decryption.
+6. Backup and restore of the device's actual boot-critical partitions.
+7. Recovery reboot, normal boot, and recovery persistence behavior.
+
+The upstream tree includes Boston-specific partition entries and Qualcomm USB initialization. Those entries still require validation against the exact firmware installed on this phone; a matching codename alone is not sufficient.
 
 ## Safety
 
-- Do not flash any `bluejay` image to `boston`.
-- Do not flash an image solely because GitHub Actions completed successfully.
-- Do not flash `boot`, `vendor_boot`, or `recovery` until image header, kernel, ramdisk, DTB/DTBO, partition destination, slot behavior, and compatibility with the installed PixelOS build have been verified.
-- Preserve the stock boot and vendor_boot images and a tested restore path before any device-side experiment.
-- The first validation stage should be image inspection and recovery boot testing where supported, not writing partitions.
+- Never flash a `bluejay` image to `boston`.
+- Do not flash the current experimental output.
+- Do not flash `kernel-FULL`, `boot.img`, `vendor_boot.img`, or `recovery.img` until each has been verified against the exact installed firmware and partition layout.
+- Keep the phone's original boot and vendor_boot images and a tested restore route.
+- A successful GitHub Actions build proves compilation only; it does not prove that the image boots or that data decryption works.
 
-## Next engineering work
+## Branding direction
 
-1. Verify the Boston tree's current branch, dependencies, partition definitions, fstab, and kernel/prebuilt inputs.
-2. Match the recovery build to the exact PixelOS firmware installed on the phone.
-3. Port CyberFox branding and interface assets without replacing Boston-specific low-level configuration.
-4. Validate touch, display, decryption, ADB, MTP, USB, slot handling, backups, and restore behavior.
-5. Publish a flashable package only after the image is independently verified and successfully tested on Boston.
+The final Boston build retains the CyberFox Command Center identity and UI direction. Branding and interface customization must remain separate from Boston's low-level hardware configuration so that visual changes cannot overwrite kernel, fstab, USB, encryption, or partition settings.
