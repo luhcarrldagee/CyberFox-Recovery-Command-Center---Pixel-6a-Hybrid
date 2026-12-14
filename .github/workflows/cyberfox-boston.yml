@@ -107,6 +107,14 @@ jobs:
           test -f "$DEVICE_PATH/BoardConfig.mk"
           test -f "$DEVICE_PATH/twrp_boston.mk"
           grep -Rqs "boston" "$DEVICE_PATH/BoardConfig.mk" "$DEVICE_PATH/twrp_boston.mk"
+          if grep -q '^TARGET_PREBUILT_KERNEL' "$DEVICE_PATH/BoardConfig.mk"; then
+            KERNEL_PATH=$(sed -n 's/^TARGET_PREBUILT_KERNEL := $(DEVICE_PREBUILT_PATH)\///p' "$DEVICE_PATH/BoardConfig.mk" | head -n1)
+            if [ -n "$KERNEL_PATH" ] && [ ! -s "$DEVICE_PATH/prebuilt/$KERNEL_PATH" ]; then
+              echo "::error::Boston device tree points to an empty or missing prebuilt kernel ($DEVICE_PATH/prebuilt/$KERNEL_PATH). Refusing to create a recovery image with a zero-byte kernel."
+              echo "The tree contains kernel-FULL, but its format and compatibility must be verified before substituting it."
+              exit 1
+            fi
+          fi
 
       - name: Configure swap
         uses: pierotofy/set-swap-space@master
